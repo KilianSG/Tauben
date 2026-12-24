@@ -1108,7 +1108,7 @@ export default function AppShell({
           </span>
           <span>
             <strong>taubenhaus</strong>
-            <small>HOF & PFLEGE</small>
+            <small>PFLEGE AM SÜDKREUZ</small>
           </span>
         </button>
         <div className="sidebar-label">ARBEITSBEREICH</div>

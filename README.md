@@ -22,6 +22,24 @@ Der Admin-Bootstrap legt Standard-Schichtarten und Aufgaben-Vorlagen sowie die n
 
 `docker compose down` stoppt die Dienste, erhält aber die Daten. `docker compose down -v` löscht auch das Datenbank-Volume und damit sämtliche Daten. Backups regelmäßig außerhalb des Servers speichern.
 
+## Automatisches Deployment mit GitHub Actions
+
+Jeder Push auf `main` führt zuerst Lint, Tests und den Produktions-Build aus. Erst
+wenn alle Prüfungen erfolgreich sind, stellt GitHub Actions die Anwendung per SSH
+auf dem Server unter `/opt/tauben` bereit. Der Docker-Stack wird neu gebaut und
+anschließend über `http://127.0.0.1:3100` geprüft.
+
+Im GitHub-Environment `production` werden diese Secrets benötigt:
+
+- `DEPLOY_HOST`: Hostname oder öffentliche IP des Servers
+- `DEPLOY_USER`: SSH-Benutzer für die Bereitstellung
+- `DEPLOY_SSH_KEY`: privater SSH-Schlüssel eines eigenen Deploy-Keys
+- `DEPLOY_KNOWN_HOSTS`: verifizierte Host-Key-Zeile des Servers
+
+Die Host-Key-Zeile muss auf einem vertrauenswürdigen Rechner geprüft und in GitHub
+als vollständige einzeilige `known_hosts`-Angabe hinterlegt werden. Der private
+Schlüssel darf nicht ins Repository oder in `.env` geschrieben werden.
+
 ## Entwicklungsmodus
 
 ```bash

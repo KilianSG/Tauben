@@ -228,15 +228,25 @@ export default function AppShell({
   }, [toast]);
 
   const today = todayKey();
+  const activeShiftTypeIds = new Set(
+    state.shiftTypes.filter((type) => type.active).map((type) => type.id),
+  );
+  const visibleShifts = state.shifts.filter(
+    (shift) =>
+      shift.date < today ||
+      !shift.shiftTypeId ||
+      activeShiftTypeIds.has(shift.shiftTypeId),
+  );
+  const operationalState = { ...state, shifts: visibleShifts };
   const user =
     currentUser ??
     state.team.find((member) => member.id === USER_ID) ??
     state.team[0];
   const currentTime = `${String(new Date().getHours()).padStart(2, "0")}:${String(new Date().getMinutes()).padStart(2, "0")}`;
-  const nextShift = getCurrentOrNextShift(state.shifts, today, currentTime);
-  const todayShifts = state.shifts.filter((shift) => shift.date === today);
+  const nextShift = getCurrentOrNextShift(visibleShifts, today, currentTime);
+  const todayShifts = visibleShifts.filter((shift) => shift.date === today);
   const openTasks = nextShift
-    ? getUniqueOpenTasks(state.tasks, state.shifts, nextShift.id)
+    ? getUniqueOpenTasks(state.tasks, visibleShifts, nextShift.id)
     : [];
   const underfilledCount = todayShifts.filter((shift) =>
     ["EMPTY", "UNDERSTAFFED"].includes(getStaffingStatus(shift)),
@@ -992,19 +1002,19 @@ export default function AppShell({
     );
     const to = todayKey(end);
     const grouped = new Map<string, ShiftRecord[]>();
-    state.shifts
+    visibleShifts
       .filter((shift) => shift.date >= from && shift.date < to)
       .forEach((shift) =>
         grouped.set(shift.date, [...(grouped.get(shift.date) ?? []), shift]),
       );
     return [...grouped.entries()];
-  }, [plannerOffset, state.shifts]);
+  }, [plannerOffset, visibleShifts]);
 
   const content =
     page === "schedule" ? (
       <>
         <SchedulePage
-          state={state}
+          state={operationalState}
           groups={dayGroups}
           today={today}
           offset={plannerOffset}
@@ -1025,7 +1035,7 @@ export default function AppShell({
       </>
     ) : page === "tasks" ? (
       <TasksPage
-        state={state}
+        state={operationalState}
         isAdmin={isAdmin}
         currentShiftId={nextShift?.id ?? ""}
         onComplete={completeTask}
@@ -1071,7 +1081,7 @@ export default function AppShell({
       />
     ) : (
       <DashboardPage
-        state={state}
+        state={operationalState}
         today={today}
         todayShifts={todayShifts}
         nextShift={nextShift}

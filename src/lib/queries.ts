@@ -13,6 +13,8 @@ function shiftDateRange() {
 
 export async function getWorkspaceData(includeAudit = false): Promise<AppState> {
   const range = shiftDateRange();
+  const today = todayKey();
+  const todayDate = new Date(`${today}T00:00:00.000Z`);
   const oldestOpenShift = await prisma.shift.findFirst({
     where: { tasks: { some: { status: "OPEN" } } },
     orderBy: { date: "asc" },
@@ -22,7 +24,10 @@ export async function getWorkspaceData(includeAudit = false): Promise<AppState> 
   const { through } = range;
   const [shifts, tasks, users, careCases, shiftTypes, templates, pigeons] = await Promise.all([
     prisma.shift.findMany({
-      where: { date: { gte: from, lte: through } },
+      where: {
+        date: { gte: from, lte: through },
+        OR: [{ date: { lt: todayDate } }, { shiftType: { active: true } }],
+      },
       include: {
         shiftType: true,
         assignments: { include: { user: { select: { id: true, name: true } } } },
@@ -44,7 +49,6 @@ export async function getWorkspaceData(includeAudit = false): Promise<AppState> 
   const adminEmails = includeAudit ? await prisma.user.findMany({ select: { id: true, email: true } }) : [];
   const emailByUserId = new Map(adminEmails.map((user) => [user.id, user.email]));
 
-  const today = todayKey();
   const shiftRecords: ShiftRecord[] = shifts.map((shift) => ({
     id: shift.id,
     shiftTypeId: shift.shiftTypeId,

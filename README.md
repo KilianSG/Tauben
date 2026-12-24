@@ -1,34 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Taubenhaus · Hof & Pflege
 
-## Getting Started
+Mobile-first Webanwendung für Schichtplanung, Aufgaben, Pflegefälle und Übergaben.
 
-First, run the development server:
+## Einzelner Server mit PostgreSQL
+
+Docker Compose startet die Next.js-App und PostgreSQL gemeinsam auf einem Server. PostgreSQL bleibt im internen Compose-Netz; die Daten liegen in einem benannten Docker-Volume.
+
+1. Docker Engine mit Docker Compose auf dem Server installieren.
+2. `.env.example` nach `.env` kopieren und `POSTGRES_PASSWORD`, `NEXTAUTH_SECRET` sowie Bootstrap-Admin-Name und -Passwort setzen. Der Name wird als Benutzername verwendet; die E-Mail ist optional. Für das Postgres-Passwort einen langen zufälligen Hex-Wert verwenden.
+3. `NEXTAUTH_URL` auf die öffentliche HTTPS-Adresse setzen, wenn ein Reverse Proxy/TLS eingerichtet ist.
+4. Im Projektordner ausführen:
+
+   ```powershell
+   Copy-Item .env.example .env
+   # .env lokal bearbeiten und Geheimnisse setzen
+   docker compose up -d --build
+   docker compose --profile setup run --rm bootstrap-admin
+   ```
+
+Der Admin-Bootstrap legt Standard-Schichtarten und Aufgaben-Vorlagen sowie die nächsten 30 Tage an. Beim Aufruf des angemeldeten Arbeitsbereichs wird der Planungshorizont automatisch auf mindestens 60 Tage erweitert. Die App ist standardmäßig auf Port 3000 erreichbar. Für einen öffentlichen Server sollte sie hinter Caddy oder Nginx mit TLS laufen. PostgreSQL-Port 5432 wird nicht auf dem Host veröffentlicht.
+
+`docker compose down` stoppt die Dienste, erhält aber die Daten. `docker compose down -v` löscht auch das Datenbank-Volume und damit sämtliche Daten. Backups regelmäßig außerhalb des Servers speichern.
+
+## Entwicklungsmodus
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Ohne `DATABASE_URL` zeigt die Startseite den lokalen Vorschau-Modus mit Speicherung in diesem Browserprofil. Ist `DATABASE_URL` gesetzt, verlangt die Startseite eine Anmeldung und lädt Schichten, Aufgaben, Mitarbeitende, Pflegefälle, Tauben, Schichtarten, Vorlagen, Übergaben und (für Admins) die Änderungshistorie aus PostgreSQL. Schichteintragungen, Admin-Besetzungen, Aufgabennotizen/-abschlüsse, Sonderaufgaben, Übergaben und Pflegefotos werden serverseitig autorisiert gespeichert. Pflege- und Übergabefotos werden im Browser komprimiert, auf maximal 600 KB begrenzt und in PostgreSQL gespeichert.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Für lokale PostgreSQL-Entwicklung Schema und Prisma Client vorbereiten: `npm run db:generate`, danach `npm run db:push`; den ersten Admin anschließend über `npm run db:bootstrap-admin` anlegen. Das Bootstrap-Skript braucht `DATABASE_URL`, `BOOTSTRAP_ADMIN_NAME` und ein Passwort mit mindestens 4 Zeichen. `BOOTSTRAP_ADMIN_EMAIL` ist optional.
 
-## Learn More
+## Enthalten
 
-To learn more about Next.js, take a look at the following resources:
+- Dashboard und responsiver 15-Tage-Schichtplan mit Besetzungsstatus
+- Admin-Bearbeitung von Schichtbesetzungen und automatisch rollierender 60-Tage-Schicht-/Aufgabenhorizont
+- Aufgabenabschluss mit dauerhaft gespeicherter Notiz, Sonderaufgaben, begründetem Schließen und Carry-over derselben Aufgabeninstanz
+- Übergaben mit optionalen Fotos, Pflegefälle mit Erkennungsfoto und wiederkehrenden Pflegeaufgaben
+- Mitarbeiter-/Rollenverwaltung, Schichtarten, Vorlagen und Tauben-Administration
+- Auth.js-Credentials-Login, gehashte Passwörter, serverseitige RBAC-Prüfung und Audit-Logs
+- Prisma/PostgreSQL, idempotente Schicht-/Aufgaben-Generierung, Admin-Audit-Historie und Vitest-Fachtests
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Verifikation
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run lint
+npm run test
+npm run build
+```
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Projektregeln stehen in `.github/copilot-instructions.md`.

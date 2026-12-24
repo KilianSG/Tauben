@@ -1,0 +1,492 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Image from "next/image";
+import { Bird, CheckCircle2, ClipboardCheck, Plus, Trash2 } from "lucide-react";
+import type { AppState, CareCaseRecord } from "@/lib/initial-data";
+import { formatShortDate, todayKey } from "@/lib/format";
+import { compressPhoto } from "@/lib/image-upload";
+
+type CareRuleInput = {
+  localId: string;
+  shiftTypeId: string;
+  title: string;
+  description: string;
+};
+type CareCaseInput = {
+  pigeonId: string;
+  startsOn: string;
+  plannedEndOn?: string;
+  reason: string;
+  careNotes?: string;
+  photoDataUrl?: string;
+  rules: {
+    shiftTypeId: string;
+    title: string;
+    description?: string;
+    startDate: string;
+    endDate?: string;
+  }[];
+};
+type CareCaseUpdate = {
+  careCaseId: string;
+  reason: string;
+  careNotes?: string;
+  plannedEndOn?: string;
+};
+
+export default function CarePage({
+  state,
+  isAdmin,
+  onCreate,
+  onUpdate,
+  onEnd,
+  onPhotoError,
+}: {
+  state: AppState;
+  isAdmin: boolean;
+  onCreate: (input: CareCaseInput) => void;
+  onUpdate: (input: CareCaseUpdate) => void;
+  onEnd: (id: string) => void;
+  onPhotoError: (message: string) => void;
+}) {
+  const active = state.careCases.filter((care) => care.status === "ACTIVE");
+  const ended = state.careCases.filter((care) => care.status === "ENDED");
+  const activePigeons = state.pigeons.filter((pigeon) => pigeon.active);
+  const activeShiftTypes = state.shiftTypes.filter((type) => type.active);
+  const [formOpen, setFormOpen] = useState(false);
+  const [pigeonId, setPigeonId] = useState(activePigeons[0]?.id ?? "");
+  const [startsOn, setStartsOn] = useState(todayKey());
+  const [plannedEndOn, setPlannedEndOn] = useState("");
+  const [reason, setReason] = useState("");
+  const [careNotes, setCareNotes] = useState("");
+  const [carePhoto, setCarePhoto] = useState<string | undefined>();
+  const [rules, setRules] = useState<CareRuleInput[]>([
+    {
+      localId: "rule-1",
+      shiftTypeId: activeShiftTypes[0]?.id ?? "",
+      title: "",
+      description: "",
+    },
+  ]);
+
+  function updateRule(localId: string, patch: Partial<CareRuleInput>) {
+    setRules((current) =>
+      current.map((rule) =>
+        rule.localId === localId ? { ...rule, ...patch } : rule,
+      ),
+    );
+  }
+
+  function submitCareCase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (
+      !pigeonId ||
+      !rules.length ||
+      rules.some((rule) => !rule.shiftTypeId || rule.title.trim().length < 2)
+    )
+      return;
+    onCreate({
+      pigeonId,
+      startsOn,
+      plannedEndOn: plannedEndOn || undefined,
+      reason: reason.trim(),
+      careNotes: careNotes.trim() || undefined,
+      photoDataUrl: carePhoto,
+      rules: rules.map((rule) => ({
+        shiftTypeId: rule.shiftTypeId,
+        title: rule.title.trim(),
+        description: rule.description.trim() || undefined,
+        startDate: startsOn,
+        endDate: plannedEndOn || undefined,
+      })),
+    });
+    setFormOpen(false);
+    setReason("");
+    setCareNotes("");
+    setCarePhoto(undefined);
+    setRules([
+      {
+        localId: crypto.randomUUID(),
+        shiftTypeId: activeShiftTypes[0]?.id ?? "",
+        title: "",
+        description: "",
+      },
+    ]);
+  }
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">BESONDERE AUFMERKSAMKEIT</div>
+          <h1>Pflegestation</h1>
+        </div>
+        {isAdmin && (
+          <button
+            className="button button-primary"
+            onClick={() => setFormOpen((open) => !open)}
+          >
+            <Plus size={16} />
+            Pflegefall anlegen
+          </button>
+        )}
+      </div>
+      {formOpen && isAdmin && (
+        <form className="config-form care-form" onSubmit={submitCareCase}>
+          <label>
+            Taube
+            <select
+              required
+              value={pigeonId}
+              onChange={(event) => setPigeonId(event.target.value)}
+            >
+              {activePigeons.map((pigeon) => (
+                <option key={pigeon.id} value={pigeon.id}>
+                  {pigeon.name}
+                  {pigeon.ringNumber ? ` · Ring ${pigeon.ringNumber}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Beginn
+            <input
+              type="date"
+              required
+              min={todayKey()}
+              value={startsOn}
+              onChange={(event) => setStartsOn(event.target.value)}
+            />
+          </label>
+          <label>
+            Geplantes Ende (optional)
+            <input
+              type="date"
+              min={startsOn}
+              value={plannedEndOn}
+              onChange={(event) => setPlannedEndOn(event.target.value)}
+            />
+          </label>
+          <label>
+            Grund
+            <input
+              required
+              minLength={2}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Was ist der Grund...?"
+            />
+          </label>
+          <label className="care-form-wide">
+            Pflegehinweise
+            <textarea
+              rows={4}
+              maxLength={2000}
+              value={careNotes}
+              onChange={(event) => setCareNotes(event.target.value)}
+              placeholder="Optional"
+            />
+          </label>
+          <section className="care-photo-picker care-form-wide">
+            <label htmlFor="care-photo">Foto zur Erkennung (optional)</label>
+            <input
+              id="care-photo"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file)
+                  void compressPhoto(file)
+                    .then(setCarePhoto)
+                    .catch((error: unknown) =>
+                      onPhotoError(
+                        error instanceof Error
+                          ? error.message
+                          : "Foto konnte nicht geladen werden.",
+                      ),
+                    );
+              }}
+            />
+            {carePhoto && (
+              <div className="photo-preview">
+                <Image
+                  src={carePhoto}
+                  alt="Vorschau des Erkennungsfotos"
+                  width={640}
+                  height={480}
+                  unoptimized
+                />
+                <button
+                  type="button"
+                  className="table-action"
+                  onClick={() => setCarePhoto(undefined)}
+                >
+                  Foto entfernen
+                </button>
+              </div>
+            )}
+          </section>
+          <section className="care-rule-fields care-form-wide">
+            <div className="care-rule-heading">
+              <strong>Wiederkehrende Pflegeaufgaben</strong>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() =>
+                  setRules((current) => [
+                    ...current,
+                    {
+                      localId: crypto.randomUUID(),
+                      shiftTypeId: activeShiftTypes[0]?.id ?? "",
+                      title: "",
+                      description: "",
+                    },
+                  ])
+                }
+              >
+                <Plus size={14} />
+                Aufgabe hinzufügen
+              </button>
+            </div>
+            {rules.map((rule, index) => (
+              <div className="care-rule-row" key={rule.localId}>
+                <span className="care-rule-number">{index + 1}</span>
+                <label>
+                  Betroffene Schicht
+                  <select
+                    required
+                    value={rule.shiftTypeId}
+                    onChange={(event) =>
+                      updateRule(rule.localId, {
+                        shiftTypeId: event.target.value,
+                      })
+                    }
+                  >
+                    {activeShiftTypes.map((type) => (
+                      <option key={type.id} value={type.id}>
+                        {type.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Aufgabe
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    value={rule.title}
+                    onChange={(event) =>
+                      updateRule(rule.localId, { title: event.target.value })
+                    }
+                    placeholder="Vom Team festgelegte Aufgabe"
+                  />
+                </label>
+                <label>
+                  Zusatzhinweis
+                  <input
+                    maxLength={1000}
+                    value={rule.description}
+                    onChange={(event) =>
+                      updateRule(rule.localId, {
+                        description: event.target.value,
+                      })
+                    }
+                    placeholder="Optional"
+                  />
+                </label>
+                {rules.length > 1 && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Pflegeaufgabe entfernen"
+                    onClick={() =>
+                      setRules((current) =>
+                        current.filter((item) => item.localId !== rule.localId),
+                      )
+                    }
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </section>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="button button-ghost"
+              onClick={() => setFormOpen(false)}
+            >
+              Abbrechen
+            </button>
+            <button
+              className="button button-primary"
+              disabled={!activePigeons.length || !activeShiftTypes.length}
+            >
+              Pflegefall speichern
+            </button>
+          </div>
+          {(!activePigeons.length || !activeShiftTypes.length) && (
+            <p className="form-hint">
+              Für einen Pflegefall wird mindestens eine aktive Taube und
+              Schichtart benötigt.
+            </p>
+          )}
+        </form>
+      )}
+      <div className="care-case-grid">
+        {active.map((care) => (
+          <article className="care-case-card" key={care.id}>
+            <div className="care-case-top">
+              {care.photoDataUrl ? (
+                <Image
+                  className="care-case-avatar"
+                  src={care.photoDataUrl}
+                  alt={`Erkennungsfoto von ${care.pigeon}`}
+                  width={112}
+                  height={112}
+                  unoptimized
+                />
+              ) : (
+                <span className="pigeon-avatar">
+                  <Bird size={23} />
+                </span>
+              )}
+              <div className="care-case-identity">
+                <h2>{care.pigeon}</h2>
+                <p>Ring {care.ringNumber}</p>
+              </div>
+              <span className="care-active-label">
+                <i />
+                Aktiv
+              </span>
+            </div>
+            <p className="care-reason">{care.reason}</p>
+            <div className="care-date-row">
+              <span>
+                Beginn <strong>{formatShortDate(care.startedAt)}</strong>
+              </span>
+              {care.endsAt && (
+                <span>
+                  Bis <strong>{formatShortDate(care.endsAt)}</strong>
+                </span>
+              )}
+            </div>
+            <details className="care-case-details">
+              <summary>Details & Aufgaben</summary>
+              <div className="care-case-details-content">
+                {care.careNotes && (
+                  <div className="care-note-block">
+                    <strong>Pflegehinweise</strong>
+                    <p>{care.careNotes}</p>
+                  </div>
+                )}
+                <ul className="care-task-list">
+                  {care.careTasks.map((task) => (
+                    <li key={task}>
+                      <CheckCircle2 size={16} />
+                      {task}
+                    </li>
+                  ))}
+                </ul>
+                {isAdmin && (
+                  <>
+                    <CareCaseEditControl care={care} onUpdate={onUpdate} />
+                    <button
+                      className="button button-full button-outline"
+                      onClick={() => onEnd(care.id)}
+                    >
+                      Pflegefall beenden
+                    </button>
+                  </>
+                )}
+              </div>
+            </details>
+          </article>
+        ))}
+        {active.length === 0 && (
+          <div className="empty-state">
+            <span>
+              <ClipboardCheck size={21} />
+            </span>
+            <strong>Keine aktiven Pflegefälle</strong>
+          </div>
+        )}
+      </div>
+      {ended.length > 0 && (
+        <section className="panel closed-cases">
+          <h2>Beendete Pflegefälle</h2>
+          {ended.map((care) => (
+            <div key={care.id}>
+              {care.pigeon} · Ring {care.ringNumber} · beendet
+            </div>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}
+
+function CareCaseEditControl({
+  care,
+  onUpdate,
+}: {
+  care: CareCaseRecord;
+  onUpdate: (input: CareCaseUpdate) => void;
+}) {
+  const [reason, setReason] = useState(care.reason);
+  const [notes, setNotes] = useState(care.careNotes);
+  const [plannedEndOn, setPlannedEndOn] = useState(care.endsAt ?? "");
+  return (
+    <details className="care-edit-control">
+      <summary>Pflegefall bearbeiten</summary>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onUpdate({
+            careCaseId: care.id,
+            reason: reason.trim(),
+            careNotes: notes.trim() || undefined,
+            plannedEndOn: plannedEndOn || undefined,
+          });
+        }}
+      >
+        <label>
+          Grund
+          <input
+            required
+            minLength={2}
+            maxLength={500}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </label>
+        <label>
+          Pflegehinweise
+          <textarea
+            maxLength={2000}
+            rows={3}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+          />
+        </label>
+        <label>
+          Geplantes Ende
+          <input
+            type="date"
+            min={care.startedAt}
+            value={plannedEndOn}
+            onChange={(event) => setPlannedEndOn(event.target.value)}
+          />
+        </label>
+        <button className="button button-secondary">
+          Änderungen speichern
+        </button>
+      </form>
+    </details>
+  );
+}

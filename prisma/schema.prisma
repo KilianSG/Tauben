@@ -1,0 +1,216 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum TaskKind {
+  STANDARD
+  CARE
+  EXTRA
+}
+
+enum TaskStatus {
+  OPEN
+  DONE
+  CLOSED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum CareCaseStatus {
+  ACTIVE
+  ENDED
+}
+
+model User {
+  id              String            @id @default(cuid())
+  name            String
+  email           String?           @unique
+  passwordHash    String
+  role            Role              @default(STAFF)
+  active          Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  assignments     ShiftAssignment[]
+  completedTasks  TaskOccurrence[]  @relation("TaskCompletedBy")
+  shiftNotes      ShiftNote[]
+  auditEvents     AuditLog[]
+}
+
+model ShiftType {
+  id             String          @id @default(cuid())
+  name           String          @unique
+  startsAt       String
+  endsAt         String
+  sortOrder      Int             @default(0)
+  minimumStaff   Int             @default(1)
+  active         Boolean         @default(true)
+  shifts         Shift[]
+  taskTemplates  TaskTemplate[]
+  careTaskRules  CareTaskRule[]
+}
+
+model Shift {
+  id            String            @id @default(cuid())
+  date          DateTime          @db.Date
+  shiftTypeId   String
+  typeNameSnapshot String?
+  startsAtSnapshot String?
+  endsAtSnapshot String?
+  minimumStaffSnapshot Int?
+  shiftType     ShiftType         @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+  assignments   ShiftAssignment[]
+  tasks         TaskOccurrence[]
+  notes         ShiftNote[]
+  createdAt     DateTime          @default(now())
+
+  @@unique([date, shiftTypeId])
+  @@index([date])
+}
+
+model ShiftAssignment {
+  id        String   @id @default(cuid())
+  shiftId   String
+  userId    String
+  createdAt DateTime @default(now())
+  shift     Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([shiftId, userId])
+  @@index([userId, createdAt])
+}
+
+model TaskTemplate {
+  id              String          @id @default(cuid())
+  title           String
+  description     String?
+  kind            TaskKind        @default(STANDARD)
+  priority        Priority        @default(NORMAL)
+  active          Boolean         @default(true)
+  weekdays        Int[]
+  shiftTypes      ShiftType[]
+  occurrences     TaskOccurrence[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+model TaskOccurrence {
+  id                String      @id @default(cuid())
+  title             String
+  description       String?
+  kind              TaskKind
+  priority          Priority    @default(NORMAL)
+  status            TaskStatus  @default(OPEN)
+  shiftId           String
+  shift             Shift       @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  sourceShiftId     String
+  templateId        String?
+  template          TaskTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  pigeonId          String?
+  pigeon            Pigeon?     @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
+  careCaseId        String?
+  careCase          CareCase?   @relation(fields: [careCaseId], references: [id], onDelete: SetNull)
+  careTaskRuleId    String?
+  careTaskRule      CareTaskRule? @relation(fields: [careTaskRuleId], references: [id], onDelete: SetNull)
+  completedById     String?
+  completedBy       User?       @relation("TaskCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  completedAt       DateTime?
+  note              String?
+  createdAt         DateTime    @default(now())
+
+  @@index([shiftId, status])
+  @@index([sourceShiftId, status])
+  @@index([careCaseId])
+  @@unique([templateId, shiftId])
+  @@unique([careTaskRuleId, shiftId])
+}
+
+model Pigeon {
+  id          String            @id @default(cuid())
+  ringNumber  String?           @unique
+  name        String
+  note        String?
+  active      Boolean           @default(true)
+  careCases   CareCase[]
+  tasks       TaskOccurrence[]
+  createdAt   DateTime          @default(now())
+}
+
+model CareCase {
+  id              String          @id @default(cuid())
+  pigeonId        String
+  pigeon          Pigeon          @relation(fields: [pigeonId], references: [id], onDelete: Restrict)
+  startsOn        DateTime        @db.Date
+  plannedEndOn    DateTime?       @db.Date
+  endedAt         DateTime?
+  reason          String
+  careNotes       String?
+  photoData       Bytes?
+  photoMimeType   String?
+  status          CareCaseStatus  @default(ACTIVE)
+  rules           CareTaskRule[]
+  occurrences     TaskOccurrence[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([status, startsOn])
+}
+
+model CareTaskRule {
+  id            String      @id @default(cuid())
+  careCaseId    String
+  careCase      CareCase    @relation(fields: [careCaseId], references: [id], onDelete: Cascade)
+  shiftTypeId   String
+  shiftType     ShiftType   @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+  title         String
+  description   String?
+  startDate     DateTime    @db.Date
+  endDate       DateTime?   @db.Date
+  active        Boolean     @default(true)
+  occurrences   TaskOccurrence[]
+  createdAt     DateTime    @default(now())
+
+  @@index([careCaseId, active, startDate])
+}
+
+model ShiftNote {
+  id        String   @id @default(cuid())
+  shiftId   String
+  shift     Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  text      String
+  photoData Bytes?
+  photoMimeType String?
+  createdAt DateTime @default(now())
+
+  @@index([shiftId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}

@@ -2179,6 +2179,53 @@ textarea::placeholder {
   object-fit: cover;
 }
 
+.care-photo-button {
+  display: block;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.photo-lightbox {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 48px 20px 20px;
+  background: rgb(17 24 20 / 88%);
+  backdrop-filter: blur(8px);
+}
+
+.photo-lightbox img {
+  width: auto;
+  max-width: min(1100px, 96vw);
+  height: auto;
+  max-height: calc(100vh - 76px);
+  border-radius: 14px;
+  object-fit: contain;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
+}
+
+.photo-lightbox-close {
+  position: absolute;
+  z-index: 1;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 14%);
+  color: white;
+  cursor: pointer;
+}
+
 .care-case-identity {
   min-width: 0;
   flex: 1;
@@ -2346,6 +2393,133 @@ textarea::placeholder {
   background: #eaf1eb;
   color: #66816b;
   font-weight: 700;
+}
+
+.closed-cases {
+  margin-top: 22px;
+  padding: 20px;
+}
+
+.closed-cases-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.closed-cases-heading h2 {
+  margin: 6px 0 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.closed-cases-heading > span {
+  display: grid;
+  min-width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 9px;
+  background: #f0f3ef;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.closed-case-list {
+  display: grid;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.closed-case-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1fr) minmax(
+      200px,
+      1.2fr
+    ) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.closed-case-row:last-child {
+  border-bottom: 0;
+}
+
+.closed-case-pigeon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.closed-case-pigeon strong,
+.closed-case-pigeon small {
+  display: block;
+}
+
+.closed-case-pigeon small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.closed-case-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.closed-case-dates span {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.closed-case-dates strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.closed-case-row > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.closed-case-inactive {
+  color: var(--muted-light);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+@media (max-width: 920px) {
+  .closed-case-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .closed-case-dates,
+  .closed-case-row > p {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 680px) {
+  .closed-cases {
+    padding: 16px;
+  }
+
+  .closed-case-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .closed-case-row > .table-action,
+  .closed-case-inactive {
+    justify-self: start;
+  }
 }
 
 .admin-role-chip {
@@ -3836,6 +4010,14 @@ textarea::placeholder {
   display: block;
 }
 
+.audit-detail {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .audit-row strong {
   color: #536057;
   font-size: 12px;
@@ -4141,11 +4323,46 @@ textarea::placeholder {
 }
 
 .chat-bubble {
+  position: relative;
   max-width: min(520px, 82%);
   padding: 10px 12px 7px;
   border-radius: 4px 13px 13px;
   background: var(--paper);
   box-shadow: 0 1px 2px rgb(38 50 44 / 12%);
+}
+
+.message-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 88%);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease;
+}
+
+.chat-bubble:hover .message-delete,
+.message-delete:focus-visible {
+  opacity: 1;
+}
+
+.message-delete:hover {
+  color: var(--danger);
+}
+
+@media (hover: none) {
+  .message-delete {
+    opacity: 0.72;
+  }
 }
 
 .chat-bubble-own .chat-bubble {

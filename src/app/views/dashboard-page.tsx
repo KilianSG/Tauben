@@ -101,7 +101,7 @@ export default function DashboardPage(props: {
   return (
     <>
       <Heading
-        eyebrow={`${weekday} · DEIN ARBEITSTAG`}
+        eyebrow={`${weekday} · DEIN TAG IM TAUBENHAUS`}
         title={`Schön, dass du da bist, ${props.currentUserName.split(" ")[0]}`}
         action={
           <button
@@ -181,7 +181,7 @@ export default function DashboardPage(props: {
                   onClick={() => props.onAssign(myNextShift.id)}
                 >
                   <Check size={16} />
-                  Eingetragen · austragen
+                  Eingetragen
                 </button>
               </>
             ) : (

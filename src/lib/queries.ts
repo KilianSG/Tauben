@@ -155,10 +155,12 @@ export async function getWorkspaceData(
 
   const careCaseRecords: CareCaseRecord[] = careCases.map((careCase) => ({
     id: careCase.id,
+    pigeonId: careCase.pigeon.id,
     pigeon: careCase.pigeon.name,
     ringNumber: careCase.pigeon.ringNumber ?? "Nicht hinterlegt",
     startedAt: careCase.startsOn.toISOString().slice(0, 10),
     endsAt: careCase.plannedEndOn?.toISOString().slice(0, 10),
+    endedAt: careCase.endedAt?.toISOString().slice(0, 10),
     status: careCase.status,
     reason: careCase.reason,
     careNotes: careCase.careNotes ?? "",
@@ -267,6 +269,12 @@ export async function getWorkspaceData(
       entityType: event.entityType,
       entityId: event.entityId,
       actorName: event.actor?.name ?? undefined,
+      metadata:
+        event.metadata &&
+        typeof event.metadata === "object" &&
+        !Array.isArray(event.metadata)
+          ? (event.metadata as Record<string, unknown>)
+          : undefined,
       createdAt: event.createdAt.toISOString(),
     })),
   };

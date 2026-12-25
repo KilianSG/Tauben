@@ -25,6 +25,8 @@ import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
   addChatMessage,
+  deleteChatMessage,
+  deleteShiftHandover,
   addShiftHandover,
   markCommunicationRead,
   changeOwnPassword,
@@ -596,6 +598,38 @@ export default function AppShell({
     },
     [serverMode],
   );
+  const removeChatMessage = (messageId: string) => {
+    if (!window.confirm("Nachricht und eingebettetes Bild endgültig löschen?"))
+      return;
+    if (serverMode) {
+      void runServerMutation(
+        () => deleteChatMessage(messageId),
+        "Nachricht gelöscht",
+      );
+      return;
+    }
+    setData((current) => ({
+      ...current,
+      chatMessages: current.chatMessages.filter(
+        (message) => message.id !== messageId,
+      ),
+    }));
+  };
+  const removeShiftHandover = (noteId: string) => {
+    if (!window.confirm("Übergabe und eingebettetes Bild endgültig löschen?"))
+      return;
+    if (serverMode) {
+      void runServerMutation(
+        () => deleteShiftHandover(noteId),
+        "Übergabe gelöscht",
+      );
+      return;
+    }
+    setData((current) => ({
+      ...current,
+      handovers: current.handovers.filter((note) => note.id !== noteId),
+    }));
+  };
   const addStaff = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = staffName.trim();
@@ -1001,7 +1035,26 @@ export default function AppShell({
   const addPigeon = async (input: { name: string; ringNumber?: string }) => {
     if (serverMode) {
       try {
-        const created = (await persistPigeon(input)) as { id: string };
+        let created: { id: string };
+        try {
+          created = (await persistPigeon(input)) as { id: string };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          const match = message.match(/^REPLACE_INACTIVE_PIGEON:([^:]+):(.+)$/);
+          if (!match) throw error;
+          const [, oldName, ring] = match;
+          if (
+            !window.confirm(
+              `Die inaktive Taube „${oldName}“ verwendet bereits Ring ${ring}. Alten Eintrag entfernen/freigeben und eine neue Taube anlegen?`,
+            )
+          ) {
+            throw new Error("Vorgang abgebrochen.");
+          }
+          created = (await persistPigeon({
+            ...input,
+            replaceInactive: true,
+          })) as { id: string };
+        }
         setToast("Taube hinzugefügt");
         router.refresh();
         return created;
@@ -1162,6 +1215,9 @@ export default function AppShell({
         onSendChat={sendChatMessage}
         onPhotoError={setToast}
         onRead={markCommunicationAsRead}
+        isAdmin={isAdmin}
+        onDeleteChat={removeChatMessage}
+        onDeleteHandover={removeShiftHandover}
       />
     ) : page === "admin" && isAdmin ? (
       <AdminPage
@@ -1200,7 +1256,7 @@ export default function AppShell({
           </span>
           <span>
             <strong>taubenhaus</strong>
-            <small>PFLEGE AM SÜDKREUZ</small>
+            <small>SÜDKREUZ</small>
           </span>
         </button>
         <div className="sidebar-label">ARBEITSBEREICH</div>

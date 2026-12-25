@@ -11,10 +11,12 @@ export interface TeamMember {
 
 export interface CareCaseRecord {
   id: string;
+  pigeonId?: string;
   pigeon: string;
   ringNumber: string;
   startedAt: string;
   endsAt?: string;
+  endedAt?: string;
   status: "ACTIVE" | "ENDED";
   reason: string;
   careNotes: string;
@@ -80,6 +82,7 @@ export interface AuditEventRecord {
   entityType: string;
   entityId: string;
   actorName?: string;
+  metadata?: Record<string, unknown>;
   createdAt: string;
 }
 

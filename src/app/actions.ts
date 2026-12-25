@@ -430,6 +430,84 @@ export async function markCommunicationRead(kindInput: unknown) {
   revalidatePath("/");
 }
 
+export async function deleteChatMessage(messageIdInput: unknown) {
+  const actor = await requireUser();
+  const messageId = idSchema.parse(messageIdInput);
+  const message = await prisma.chatMessage.findUnique({
+    where: { id: messageId },
+    select: {
+      authorId: true,
+      author: { select: { name: true } },
+      text: true,
+      photoData: true,
+    },
+  });
+  if (!message) throw new Error("Nachricht wurde nicht gefunden.");
+  if (actor.role !== "ADMIN" && message.authorId !== actor.id) {
+    throw new Error("Du darfst diese Nachricht nicht löschen.");
+  }
+  await prisma.$transaction(async (transaction) => {
+    await transaction.chatMessage.delete({ where: { id: messageId } });
+    await transaction.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: "CHAT_MESSAGE_DELETED",
+        entityType: "ChatMessage",
+        entityId: messageId,
+        metadata: {
+          author: message.author.name,
+          text: message.text?.slice(0, 120),
+          hadPhoto: Boolean(message.photoData),
+        },
+      },
+    });
+  });
+  revalidatePath("/");
+}
+
+export async function deleteShiftHandover(noteIdInput: unknown) {
+  const actor = await requireUser();
+  const noteId = idSchema.parse(noteIdInput);
+  const note = await prisma.shiftNote.findUnique({
+    where: { id: noteId },
+    select: {
+      authorId: true,
+      author: { select: { name: true } },
+      text: true,
+      photoData: true,
+      shift: {
+        select: {
+          date: true,
+          shiftType: { select: { name: true } },
+        },
+      },
+    },
+  });
+  if (!note) throw new Error("Übergabe wurde nicht gefunden.");
+  if (actor.role !== "ADMIN" && note.authorId !== actor.id) {
+    throw new Error("Du darfst diese Übergabe nicht löschen.");
+  }
+  await prisma.$transaction(async (transaction) => {
+    await transaction.shiftNote.delete({ where: { id: noteId } });
+    await transaction.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: "HANDOVER_DELETED",
+        entityType: "ShiftNote",
+        entityId: noteId,
+        metadata: {
+          author: note.author.name,
+          text: note.text.slice(0, 120),
+          date: note.shift.date.toISOString().slice(0, 10),
+          shift: note.shift.shiftType.name,
+          hadPhoto: Boolean(note.photoData),
+        },
+      },
+    });
+  });
+  revalidatePath("/");
+}
+
 export async function createEmployee(input: unknown) {
   const actor = await requireUser(true);
   const data = z
@@ -528,6 +606,10 @@ export async function setEmployeeActive(
   if (userId === actor.id && !active)
     throw new Error("Du kannst dein eigenes Konto nicht deaktivieren.");
   await prisma.$transaction(async (transaction) => {
+    const target = await transaction.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { name: true },
+    });
     await transaction.user.update({ where: { id: userId }, data: { active } });
     await transaction.auditLog.create({
       data: {
@@ -535,6 +617,7 @@ export async function setEmployeeActive(
         action: active ? "USER_REACTIVATED" : "USER_DEACTIVATED",
         entityType: "User",
         entityId: userId,
+        metadata: { name: target.name, active },
       },
     });
   });
@@ -584,6 +667,11 @@ export async function createShiftType(input: unknown) {
         action: "SHIFT_TYPE_CREATED",
         entityType: "ShiftType",
         entityId: type.id,
+        metadata: {
+          name: type.name,
+          startsAt: type.startsAt,
+          endsAt: type.endsAt,
+        },
       },
     });
     return type;
@@ -649,6 +737,12 @@ export async function updateShiftType(input: unknown) {
         action: "SHIFT_TYPE_UPDATED",
         entityType: "ShiftType",
         entityId: data.id,
+        metadata: {
+          oldTitle: previous.name,
+          title: data.name,
+          startsAt: data.startsAt,
+          endsAt: data.endsAt,
+        },
       },
     });
   });
@@ -664,6 +758,10 @@ export async function setShiftTypeActive(
   const shiftTypeId = idSchema.parse(shiftTypeIdInput);
   const active = z.boolean().parse(activeInput);
   await prisma.$transaction(async (transaction) => {
+    const target = await transaction.shiftType.findUniqueOrThrow({
+      where: { id: shiftTypeId },
+      select: { name: true },
+    });
     await transaction.shiftType.update({
       where: { id: shiftTypeId },
       data: { active },
@@ -674,6 +772,7 @@ export async function setShiftTypeActive(
         action: active ? "SHIFT_TYPE_ACTIVATED" : "SHIFT_TYPE_DEACTIVATED",
         entityType: "ShiftType",
         entityId: shiftTypeId,
+        metadata: { name: target.name, active },
       },
     });
   });
@@ -1050,13 +1149,61 @@ export async function createPigeon(input: unknown) {
       name: z.string().trim().min(1).max(100),
       ringNumber: z.string().trim().max(40).optional(),
       note: z.string().trim().max(1000).optional(),
+      replaceInactive: z.boolean().optional().default(false),
     })
     .parse(input);
   const pigeon = await prisma.$transaction(async (transaction) => {
+    const ringNumber = data.ringNumber || null;
+    if (ringNumber) {
+      const existing = await transaction.pigeon.findUnique({
+        where: { ringNumber },
+        include: { _count: { select: { careCases: true, tasks: true } } },
+      });
+      if (existing?.active) {
+        throw new Error(
+          `Ringnummer ${ringNumber} ist bereits einer aktiven Taube zugeordnet.`,
+        );
+      }
+      if (existing && !data.replaceInactive) {
+        throw new Error(
+          `REPLACE_INACTIVE_PIGEON:${existing.name}:${ringNumber}`,
+        );
+      }
+      if (existing) {
+        if (existing._count.careCases === 0 && existing._count.tasks === 0) {
+          await transaction.pigeon.delete({ where: { id: existing.id } });
+        } else {
+          await transaction.pigeon.update({
+            where: { id: existing.id },
+            data: {
+              ringNumber: null,
+              note: [
+                existing.note,
+                `Ringnummer ${ringNumber} wurde für einen Ersatzfreigabe.`,
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            },
+          });
+        }
+        await transaction.auditLog.create({
+          data: {
+            actorId: actor.id,
+            action: "PIGEON_REPLACED",
+            entityType: "Pigeon",
+            entityId: existing.id,
+            metadata: {
+              releasedRingNumber: ringNumber,
+              replacementName: data.name,
+            },
+          },
+        });
+      }
+    }
     const created = await transaction.pigeon.create({
       data: {
         name: data.name,
-        ringNumber: data.ringNumber || null,
+        ringNumber,
         note: data.note || null,
       },
     });
@@ -1066,6 +1213,10 @@ export async function createPigeon(input: unknown) {
         action: "PIGEON_CREATED",
         entityType: "Pigeon",
         entityId: created.id,
+        metadata: {
+          name: created.name,
+          releasedRingNumber: created.ringNumber,
+        },
       },
     });
     return created;
@@ -1082,6 +1233,10 @@ export async function setPigeonActive(
   const pigeonId = idSchema.parse(pigeonIdInput);
   const active = z.boolean().parse(activeInput);
   await prisma.$transaction(async (transaction) => {
+    const target = await transaction.pigeon.findUniqueOrThrow({
+      where: { id: pigeonId },
+      select: { name: true, ringNumber: true },
+    });
     await transaction.pigeon.update({
       where: { id: pigeonId },
       data: { active },
@@ -1092,6 +1247,11 @@ export async function setPigeonActive(
         action: active ? "PIGEON_ACTIVATED" : "PIGEON_DEACTIVATED",
         entityType: "Pigeon",
         entityId: pigeonId,
+        metadata: {
+          name: target.name,
+          releasedRingNumber: target.ringNumber,
+          active,
+        },
       },
     });
   });

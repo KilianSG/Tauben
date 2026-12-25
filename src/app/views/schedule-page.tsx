@@ -288,7 +288,7 @@ export default function SchedulePage({
                         {assigned ? (
                           <>
                             <Check size={15} />
-                            Eingetragen · austragen
+                            Eingetragen
                           </>
                         ) : (
                           <>

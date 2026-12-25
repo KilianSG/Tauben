@@ -17,6 +17,7 @@ import {
   MessageSquareText,
   Send,
   X,
+  Trash2,
 } from "lucide-react";
 import type { AppState, ChatMessageRecord } from "@/lib/initial-data";
 import { compressPhoto } from "@/lib/image-upload";
@@ -37,6 +38,9 @@ type Props = {
   onSendChat: (text: string, photoDataUrl?: string) => void;
   onPhotoError: (message: string) => void;
   onRead: (kind: CommunicationTab) => void;
+  isAdmin: boolean;
+  onDeleteChat: (messageId: string) => void;
+  onDeleteHandover: (noteId: string) => void;
 };
 
 function MessageBubble({
@@ -47,6 +51,8 @@ function MessageBubble({
   photoDataUrl,
   createdAt,
   replyTo,
+  canDelete,
+  onDelete,
 }: {
   author: string;
   authorId: string;
@@ -55,6 +61,8 @@ function MessageBubble({
   photoDataUrl?: string;
   createdAt: string;
   replyTo?: { author: string; text?: string; photoDataUrl?: string };
+  canDelete?: boolean;
+  onDelete?: () => void;
 }) {
   const own = authorId === currentUserId;
   return (
@@ -82,6 +90,16 @@ function MessageBubble({
           {formatTime(createdAt)}
           {own && <Check size={12} aria-label="Gesendet" />}
         </small>
+        {canDelete && onDelete && (
+          <button
+            type="button"
+            className="message-delete"
+            aria-label="Nachricht löschen"
+            onClick={onDelete}
+          >
+            <Trash2 size={14} />
+          </button>
+        )}
       </div>
     </article>
   );
@@ -245,7 +263,14 @@ function TeamChat({
                   {dayLabel(message.createdAt)}
                 </div>
               )}
-              <MessageBubble {...message} currentUserId={props.currentUserId} />
+              <MessageBubble
+                {...message}
+                currentUserId={props.currentUserId}
+                canDelete={
+                  props.isAdmin || message.authorId === props.currentUserId
+                }
+                onDelete={() => props.onDeleteChat(message.id)}
+              />
             </div>
           );
         })}
@@ -292,6 +317,8 @@ function HandoverThreads(props: Props) {
               {...note}
               currentUserId={props.currentUserId}
               replyTo={previous}
+              canDelete={props.isAdmin || note.authorId === props.currentUserId}
+              onDelete={() => props.onDeleteHandover(note.id)}
             />
           </div>
         ))}

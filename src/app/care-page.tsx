@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import {
   Bird,
@@ -70,6 +70,10 @@ export default function CarePage({
   const activePigeons = state.pigeons.filter((pigeon) => pigeon.active);
   const activeShiftTypes = state.shiftTypes.filter((type) => type.active);
   const [formOpen, setFormOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<{
+    src: string;
+    alt: string;
+  }>();
   const [pigeonId, setPigeonId] = useState(activePigeons[0]?.id ?? "");
   const [startsOn, setStartsOn] = useState(todayKey());
   const [plannedEndOn, setPlannedEndOn] = useState("");
@@ -87,6 +91,15 @@ export default function CarePage({
       description: "",
     },
   ]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLightbox(undefined);
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [lightbox]);
 
   function updateRule(localId: string, patch: Partial<CareRuleInput>) {
     setRules((current) =>
@@ -153,7 +166,7 @@ export default function CarePage({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">BESONDERE AUFMERKSAMKEIT</div>
+          <div className="eyebrow">FÜR DIE KRANKEN TAUBSIS</div>
           <h1>Pflegestation</h1>
         </div>
         {isAdmin && (
@@ -423,17 +436,33 @@ export default function CarePage({
       )}
       <div className="care-case-grid">
         {active.map((care) => (
-          <article className="care-case-card" key={care.id}>
+          <article
+            className="care-case-card"
+            id={`pigeon-${care.pigeonId ?? care.pigeon}`}
+            key={care.id}
+          >
             <div className="care-case-top">
               {care.photoDataUrl ? (
-                <Image
-                  className="care-case-avatar"
-                  src={care.photoDataUrl}
-                  alt={`Erkennungsfoto von ${care.pigeon}`}
-                  width={112}
-                  height={112}
-                  unoptimized
-                />
+                <button
+                  type="button"
+                  className="care-photo-button"
+                  aria-label={`Foto von ${care.pigeon} vergrößern`}
+                  onClick={() =>
+                    setLightbox({
+                      src: care.photoDataUrl!,
+                      alt: `Erkennungsfoto von ${care.pigeon}`,
+                    })
+                  }
+                >
+                  <Image
+                    className="care-case-avatar"
+                    src={care.photoDataUrl}
+                    alt={`Erkennungsfoto von ${care.pigeon}`}
+                    width={112}
+                    height={112}
+                    unoptimized
+                  />
+                </button>
               ) : (
                 <span className="pigeon-avatar">
                   <Bird size={23} />
@@ -504,14 +533,103 @@ export default function CarePage({
           </div>
         )}
       </div>
+      {lightbox && (
+        <div
+          className="photo-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightbox.alt}
+          onClick={() => setLightbox(undefined)}
+        >
+          <button
+            type="button"
+            className="photo-lightbox-close"
+            aria-label="Foto schließen"
+            onClick={() => setLightbox(undefined)}
+          >
+            <X size={22} />
+          </button>
+          <Image
+            src={lightbox.src}
+            alt={lightbox.alt}
+            width={1400}
+            height={1000}
+            unoptimized
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
       {ended.length > 0 && (
         <section className="panel closed-cases">
-          <h2>Beendete Pflegefälle</h2>
-          {ended.map((care) => (
-            <div key={care.id}>
-              {care.pigeon} · Ring {care.ringNumber} · beendet
+          <div className="closed-cases-heading">
+            <div>
+              <div className="eyebrow">ARCHIV</div>
+              <h2>Beendete Pflegefälle</h2>
             </div>
-          ))}
+            <span>{ended.length}</span>
+          </div>
+          <div className="closed-case-list">
+            {ended.map((care) => {
+              const activePigeon = activePigeons.find(
+                (pigeon) =>
+                  pigeon.name === care.pigeon &&
+                  (care.ringNumber === "Nicht hinterlegt"
+                    ? !pigeon.ringNumber
+                    : pigeon.ringNumber === care.ringNumber),
+              );
+              const activeCareCase = active.find(
+                (item) => item.pigeonId === activePigeon?.id,
+              );
+              return (
+                <article className="closed-case-row" key={care.id}>
+                  <div className="closed-case-pigeon">
+                    <span className="pigeon-avatar">
+                      <Bird size={18} />
+                    </span>
+                    <div>
+                      <strong>{care.pigeon}</strong>
+                      <small>Ring {care.ringNumber}</small>
+                    </div>
+                  </div>
+                  <div className="closed-case-dates">
+                    <span>
+                      Beginn <strong>{formatShortDate(care.startedAt)}</strong>
+                    </span>
+                    <span>
+                      Ende{" "}
+                      <strong>
+                        {care.endedAt ? formatShortDate(care.endedAt) : "—"}
+                      </strong>
+                    </span>
+                  </div>
+                  <p>{care.reason}</p>
+                  {activePigeon && activeCareCase ? (
+                    <button
+                      type="button"
+                      className="table-action"
+                      onClick={() => {
+                        const target = document.getElementById(
+                          `pigeon-${activeCareCase.pigeonId}`,
+                        );
+                        target?.scrollIntoView({
+                          behavior: "smooth",
+                          block: "center",
+                        });
+                      }}
+                    >
+                      Aktive Taube ansehen
+                    </button>
+                  ) : (
+                    <span className="closed-case-inactive">
+                      {activePigeon
+                        ? "Taube aktiv · kein aktueller Pflegefall"
+                        : "Taube nicht aktiv"}
+                    </span>
+                  )}
+                </article>
+              );
+            })}
+          </div>
         </section>
       )}
     </>

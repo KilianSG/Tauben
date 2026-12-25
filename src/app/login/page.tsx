@@ -40,12 +40,8 @@ export default function LoginPage() {
           </span>
           <div>
             <strong>taubenhaus</strong>
-            <small>HOF & PFLEGE</small>
+            <small>Südkreuz</small>
           </div>
-        </div>
-        <div className="login-kicker">
-          <LockKeyhole size={14} />
-          MITARBEITERZUGANG
         </div>
         <h1>Anmelden</h1>
         <form onSubmit={submit} className="login-form">

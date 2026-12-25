@@ -603,6 +603,7 @@ export default function AdminPage(props: {
                       {event.actorName ?? "System"} ·{" "}
                       {formatDateTime(event.createdAt)}
                     </small>
+                    <p className="audit-detail">{auditEventDetail(event)}</p>
                   </div>
                 </article>
               ))}
@@ -628,6 +629,8 @@ function auditActionLabel(action: string): string {
     SHIFT_SELF_REMOVED: "Aus Schicht ausgetragen",
     HANDOVER_CREATED: "Übergabe erstellt",
     CHAT_MESSAGE_CREATED: "Team-Nachricht gesendet",
+    CHAT_MESSAGE_DELETED: "Team-Nachricht gelöscht",
+    HANDOVER_DELETED: "Übergabe gelöscht",
     USER_CREATED: "Mitarbeiter angelegt",
     USER_DETAILS_UPDATED: "Mitarbeiterdaten geändert",
     USER_DEACTIVATED: "Mitarbeiter deaktiviert",
@@ -641,7 +644,43 @@ function auditActionLabel(action: string): string {
     CARE_CASE_STARTED: "Pflegefall gestartet",
     CARE_CASE_ENDED: "Pflegefall beendet",
     PIGEON_CREATED: "Taube angelegt",
+    PIGEON_REPLACED: "Inaktive Taube ersetzt",
     PIGEON_DEACTIVATED: "Taube deaktiviert",
   };
   return labels[action] ?? action.replaceAll("_", " ").toLowerCase();
+}
+
+function auditEventDetail(event: AppState["auditEvents"][number]): string {
+  const metadata = event.metadata ?? {};
+  const parts = [`${event.entityType} #${event.entityId}`];
+  const fields: [string, unknown][] = [
+    ["Verfasser", metadata.author],
+    ["Text", metadata.text],
+    ["Bild", metadata.hadPhoto],
+    ["Name", metadata.name],
+    ["Alt", metadata.oldTitle],
+    ["Neu", metadata.title],
+    ["Datum", metadata.date],
+    ["Schicht", metadata.shift],
+    ["Rolle", metadata.role],
+    ["Status", metadata.active],
+    ["Schicht-ID", metadata.currentShiftId],
+    ["Anzahl", metadata.closedCount ?? metadata.count],
+    ["Grund", metadata.reason],
+    ["Ersatz", metadata.replacementName],
+    ["Ring", metadata.releasedRingNumber],
+  ];
+  for (const [label, value] of fields) {
+    if (value === undefined || value === null || value === "") continue;
+    parts.push(
+      `${label}: ${typeof value === "boolean" ? (value ? "aktiv" : "inaktiv") : String(value)}`,
+    );
+  }
+  if (Array.isArray(metadata.userIds) && metadata.userIds.length) {
+    parts.push(`${metadata.userIds.length} Personen`);
+  }
+  if (Array.isArray(metadata.taskIds) && metadata.taskIds.length) {
+    parts.push(`${metadata.taskIds.length} Aufgaben`);
+  }
+  return parts.join(" · ");
 }

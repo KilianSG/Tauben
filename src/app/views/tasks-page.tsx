@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { AppState } from "@/lib/initial-data";
-import { formatShortDate, todayKey } from "@/lib/format";
+import { formatDateTime, formatShortDate, todayKey } from "@/lib/format";
 import {
   getCarryOverInfo,
   getOverdueTasks,
@@ -156,7 +156,7 @@ export function TaskRow({
               <small className="task-completion-meta">
                 Erledigt von {task.completedBy}
                 {task.completedAt
-                  ? ` · ${new Date(task.completedAt).toLocaleString("de-DE")}`
+                  ? ` · ${formatDateTime(task.completedAt)}`
                   : ""}
               </small>
             )}

@@ -15,10 +15,12 @@ type Props = {
   dayGroups: [string, ShiftRecord[]][];
   today: string;
   plannerOffset: number;
+  targetShiftId?: string;
   currentUserId: string;
   currentUserName: string;
   isAdmin: boolean;
   nextShift?: ShiftRecord;
+  myNextShift?: ShiftRecord;
   openTasks: TaskRecord[];
   todayShifts: ShiftRecord[];
   underfilled: number;
@@ -28,6 +30,7 @@ type Props = {
   handoverPhoto?: string;
   scheduleAdmin?: ReactNode;
   onOffset: (days: number) => void;
+  onOpenShift: (shiftId: string) => void;
   onAssign: (shiftId: string) => void;
   onComplete: (taskId: string) => void;
   onReopen: (taskId: string) => void;
@@ -46,7 +49,9 @@ type Props = {
   }) => void;
   onCloseTask: (taskId: string) => void;
   onCloseOverdueTasks: () => void;
-  onNavigate: (page: OperationalPage | "care" | "admin") => void;
+  onNavigate: (
+    page: OperationalPage | "care" | "communication" | "admin",
+  ) => void;
   setNoteOpen: (taskId: string | null) => void;
   setTaskNote: (taskId: string, value: string) => void;
   setHandoverOpen: (open: boolean) => void;
@@ -54,6 +59,7 @@ type Props = {
   setHandoverPhoto: (value: string | undefined) => void;
   onPhotoError: (message: string) => void;
   onHandover: (shiftId: string) => void;
+  onSendHandover: (shiftId: string, text: string) => void;
 };
 
 export default function OperationalContent(props: Props) {
@@ -65,12 +71,14 @@ export default function OperationalContent(props: Props) {
           groups={props.dayGroups}
           today={props.today}
           offset={props.plannerOffset}
+          targetShiftId={props.targetShiftId}
           currentUserId={props.currentUserId}
           isAdmin={props.isAdmin}
           onOffset={props.onOffset}
           onAssign={props.onAssign}
           onComplete={props.onComplete}
           onReopen={props.onReopen}
+          onSendHandover={props.onSendHandover}
         />
         {props.scheduleAdmin}
       </>
@@ -102,11 +110,13 @@ export default function OperationalContent(props: Props) {
       today={props.today}
       todayShifts={props.todayShifts}
       nextShift={props.nextShift}
+      myNextShift={props.myNextShift}
       openTasks={props.openTasks}
       underfilled={props.underfilled}
       currentUserId={props.currentUserId}
       currentUserName={props.currentUserName}
       onNavigate={props.onNavigate}
+      onOpenShift={props.onOpenShift}
       onAssign={props.onAssign}
       onComplete={props.onComplete}
       onSaveNote={props.onSaveNote}

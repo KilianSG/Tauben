@@ -5,18 +5,16 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
-  ClipboardList,
   Feather,
-  HeartPulse,
   MessageSquareText,
   Plus,
   Clock3,
 } from "lucide-react";
 import type { AppState } from "@/lib/initial-data";
 import type { ShiftRecord, TaskRecord } from "@/domain/operations";
-import { formatShortDate } from "@/lib/format";
+import { formatShortDate, formatTime, todayKey } from "@/lib/format";
 import { compressPhoto } from "@/lib/image-upload";
-import { Empty, Heading, Metric, Status } from "./shared";
+import { Empty, Heading, Status } from "./shared";
 import { TaskRow } from "./tasks-page";
 import { getShiftHandovers } from "./view-data";
 type Page = "home" | "schedule" | "tasks" | "care" | "admin";
@@ -26,11 +24,13 @@ export default function DashboardPage(props: {
   today: string;
   todayShifts: ShiftRecord[];
   nextShift?: ShiftRecord;
+  myNextShift?: ShiftRecord;
   openTasks: TaskRecord[];
   underfilled: number;
   currentUserId: string;
   currentUserName: string;
-  onNavigate: (page: Page) => void;
+  onNavigate: (page: Page | "communication") => void;
+  onOpenShift: (shiftId: string) => void;
   onAssign: (id: string) => void;
   onComplete: (id: string) => void;
   onSaveNote: (id: string) => void;
@@ -46,26 +46,55 @@ export default function DashboardPage(props: {
   setHandoverPhoto: (value: string | undefined) => void;
   onPhotoError: (message: string) => void;
 }) {
-  const { state, today, todayShifts, nextShift, openTasks, underfilled } =
+  const { state, today, todayShifts, nextShift, myNextShift, openTasks } =
     props;
+  const completedMine = state.shifts.filter(
+    (shift) =>
+      shift.date <= today &&
+      shift.assignments.some(
+        (assignment) => assignment.userId === props.currentUserId,
+      ) &&
+      shift.date < today,
+  ).length;
+  const assignedThroughToday = state.shifts.filter(
+    (shift) =>
+      shift.date <= today &&
+      shift.assignments.some(
+        (assignment) => assignment.userId === props.currentUserId,
+      ),
+  ).length;
+  const rosterEnd = new Date(`${today}T12:00:00`);
+  rosterEnd.setDate(rosterEnd.getDate() + 3);
+  const rosterEndKey = todayKey(rosterEnd);
+  const upcomingRoster = state.shifts
+    .filter((shift) => shift.date >= today && shift.date < rosterEndKey)
+    .sort((a, b) =>
+      `${a.date}-${a.startsAt}`.localeCompare(`${b.date}-${b.startsAt}`),
+    );
+  const gapEnd = new Date(`${today}T12:00:00`);
+  gapEnd.setDate(gapEnd.getDate() + 15);
+  const gapEndKey = todayKey(gapEnd);
+  const nextUnderstaffed = state.shifts
+    .filter(
+      (shift) =>
+        shift.date >= today &&
+        shift.date < gapEndKey &&
+        shift.assignments.length < shift.minimumStaff,
+    )
+    .sort((a, b) =>
+      `${a.date}-${a.startsAt}`.localeCompare(`${b.date}-${b.startsAt}`),
+    )[0];
   const urgent = openTasks
     .filter((task) => task.priority === "URGENT" || task.priority === "HIGH")
     .slice(0, 3);
   const displayedTasks = urgent.length ? urgent : openTasks.slice(0, 3);
-  const notes = nextShift
-    ? getShiftHandovers(state, nextShift).slice(-2).reverse()
+  const notes = myNextShift
+    ? getShiftHandovers(state, myNextShift).slice(-2).reverse()
     : state.handovers
         .filter((note) =>
           todayShifts.some((shift) => shift.id === note.shiftId),
         )
         .slice(0, 2);
-  const activeCare = state.careCases.filter(
-    (care) => care.status === "ACTIVE",
-  ).length;
-  const assigned =
-    nextShift?.assignments.some(
-      (person) => person.userId === props.currentUserId,
-    ) ?? false;
   const weekday = new Date(`${today}T12:00:00`)
     .toLocaleDateString("de-DE", { weekday: "long" })
     .toUpperCase();
@@ -84,36 +113,26 @@ export default function DashboardPage(props: {
           </button>
         }
       />
-      <section className="metric-grid">
-        <Metric
-          icon={<ClipboardList size={18} />}
-          label="Offene Aufgaben"
-          value={String(openTasks.length).padStart(2, "0")}
-          tone="sage"
-          onClick={() => props.onNavigate("tasks")}
-        />
-        <Metric
-          icon={<AlertTriangle size={18} />}
-          label="Besetzung heute"
-          value={underfilled ? `${underfilled} offen` : "Gut"}
-          tone={underfilled ? "amber" : "sage"}
-          onClick={() => props.onNavigate("schedule")}
-        />
-        <Metric
-          icon={<HeartPulse size={18} />}
-          label="Aktive Pflegefälle"
-          value={String(activeCare).padStart(2, "0")}
-          tone="rose"
-          onClick={() => props.onNavigate("care")}
-        />
-        <Metric
-          icon={<MessageSquareText size={18} />}
-          label="Übergaben"
-          value={String(notes.length).padStart(2, "0")}
-          tone="blue"
-          onClick={() => props.onNavigate("schedule")}
-        />
-      </section>
+      {completedMine > 0 && assignedThroughToday > 0 && (
+        <section className="personal-progress-band">
+          <span className="personal-progress-icon">
+            <CalendarDays size={20} />
+          </span>
+          <div>
+            <span>Meine Schichten</span>
+            <strong>
+              {completedMine} von {assignedThroughToday} absolviert
+            </strong>
+          </div>
+          <div className="personal-progress-track" aria-hidden="true">
+            <i
+              style={{
+                width: `${(completedMine / assignedThroughToday) * 100}%`,
+              }}
+            />
+          </div>
+        </section>
+      )}
       <div className="dashboard-grid">
         <div className="dashboard-main-column">
           <section className="panel next-shift-panel">
@@ -123,14 +142,14 @@ export default function DashboardPage(props: {
                 <h2>Deine nächste Schicht</h2>
               </div>
               <span className="today-pill">
-                {nextShift?.date === today
+                {myNextShift?.date === today
                   ? "Heute"
-                  : nextShift
-                    ? formatShortDate(nextShift.date)
-                    : "Heute"}
+                  : myNextShift
+                    ? formatShortDate(myNextShift.date)
+                    : ""}
               </span>
             </div>
-            {nextShift ? (
+            {myNextShift ? (
               <>
                 <div className="next-shift-content">
                   <span className="large-clock">
@@ -138,46 +157,41 @@ export default function DashboardPage(props: {
                   </span>
                   <span className="next-shift-time">
                     <strong>
-                      {nextShift.startsAt}–{nextShift.endsAt}
+                      {myNextShift.startsAt}–{myNextShift.endsAt}
                     </strong>
-                    <small>{nextShift.typeName}</small>
+                    <small>{myNextShift.typeName}</small>
                   </span>
                   <span className="next-shift-staff">
-                    {nextShift.assignments.length
-                      ? nextShift.assignments
+                    {myNextShift.assignments.length
+                      ? myNextShift.assignments
                           .map((person) => person.name.split(" ")[0])
                           .join(", ")
                       : "Noch niemand eingetragen"}
                   </span>
                 </div>
                 <div className="shift-meta-row">
-                  <Status shift={nextShift} />
+                  <Status shift={myNextShift} />
                   <span>
-                    {nextShift.assignments.length} / {nextShift.minimumStaff}{" "}
-                    Personen
+                    {myNextShift.assignments.length} /{" "}
+                    {myNextShift.minimumStaff} Personen
                   </span>
                 </div>
                 <button
-                  className={`button ${assigned ? "button-joined" : "button-primary"}`}
-                  onClick={() => props.onAssign(nextShift.id)}
+                  className="button button-joined"
+                  onClick={() => props.onAssign(myNextShift.id)}
                 >
-                  {assigned ? (
-                    <>
-                      <Check size={16} />
-                      Eingetragen · austragen
-                    </>
-                  ) : (
-                    <>
-                      <Plus size={16} />
-                      Für Schicht eintragen
-                    </>
-                  )}
+                  <Check size={16} />
+                  Eingetragen · austragen
                 </button>
               </>
             ) : (
-              <Empty title="Heute keine Schichten geplant" />
+              <Empty title="Noch keine nächste Schicht eingetragen" />
             )}
           </section>
+          <NextGapCard
+            shift={nextUnderstaffed}
+            onOpenShift={props.onOpenShift}
+          />
           <section className="panel">
             <div className="panel-heading">
               <div>
@@ -221,7 +235,7 @@ export default function DashboardPage(props: {
           <section className="panel">
             <div className="panel-heading">
               <div>
-                <div className="eyebrow">HEUTE</div>
+                <div className="eyebrow">HEUTE + 2 TAGE</div>
                 <h2>Schichtbesetzung</h2>
               </div>
               <button
@@ -233,9 +247,11 @@ export default function DashboardPage(props: {
               </button>
             </div>
             <div className="today-shift-list">
-              {todayShifts.map((shift) => (
+              {upcomingRoster.map((shift) => (
                 <div key={shift.id} className="today-shift-row">
-                  <span className="mini-time">{shift.startsAt}</span>
+                  <span className="mini-time">
+                    {formatShortDate(shift.date).slice(0, 5)}
+                  </span>
                   <span className="today-shift-name">
                     <strong>{shift.typeName}</strong>
                     <small>
@@ -251,12 +267,15 @@ export default function DashboardPage(props: {
                   </span>
                 </div>
               ))}
+              {upcomingRoster.length === 0 && (
+                <p className="muted-copy">Keine Schichten</p>
+              )}
             </div>
             <button
               className="button button-full button-soft"
               onClick={() => props.onNavigate("schedule")}
             >
-              Die nächsten 15 Tage <ArrowRight size={15} />
+              Zum Schichtplan <ArrowRight size={15} />
             </button>
           </section>
           <section className="handover-panel">
@@ -284,11 +303,7 @@ export default function DashboardPage(props: {
                       />
                     )}
                     <small>
-                      {note.author} ·{" "}
-                      {new Date(note.createdAt).toLocaleTimeString("de-DE", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {note.author} · {formatTime(note.createdAt)}
                     </small>
                   </div>
                 ))
@@ -298,7 +313,7 @@ export default function DashboardPage(props: {
                 className="handover-form"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (nextShift) props.onHandover(nextShift.id);
+                  if (myNextShift) props.onHandover(myNextShift.id);
                 }}
               >
                 <label htmlFor="handover">
@@ -383,13 +398,13 @@ export default function DashboardPage(props: {
           </section>
         </div>
       </div>
-      {activeCare > 0 && (
+      {state.careCases.some((care) => care.status === "ACTIVE") && (
         <section className="care-banner">
           <span>
             <Feather size={21} />
           </span>
           <div>
-            <strong>{activeCare} aktive Pflegefälle</strong>
+            <strong>Aktive Pflegefälle</strong>
           </div>
           <button
             className="button button-secondary"
@@ -400,5 +415,50 @@ export default function DashboardPage(props: {
         </section>
       )}
     </>
+  );
+}
+
+function NextGapCard({
+  shift,
+  onOpenShift,
+}: {
+  shift?: ShiftRecord;
+  onOpenShift: (shiftId: string) => void;
+}) {
+  return (
+    <section className="panel next-gap-panel">
+      <div className="panel-heading">
+        <div>
+          <div className="eyebrow">NÄCHSTE 14 TAGE</div>
+          <h2>Nächste Lücke</h2>
+        </div>
+        <AlertTriangle size={19} />
+      </div>
+      {shift ? (
+        <>
+          <div className="next-gap-date">
+            <strong>{formatShortDate(shift.date)}</strong>
+            <span>
+              {shift.startsAt} · {shift.typeName}
+            </span>
+          </div>
+          <p>
+            {shift.assignments.length}/{shift.minimumStaff} eingetragen
+          </p>
+          <button
+            className="button button-full button-warm"
+            onClick={() => onOpenShift(shift.id)}
+          >
+            Schicht ansehen <ArrowRight size={15} />
+          </button>
+        </>
+      ) : (
+        <div className="next-gap-clear">
+          <Check size={22} />
+          <strong>Alles gut besetzt</strong>
+          <p>Für die nächsten 14 Tage gibt es keine Lücke.</p>
+        </div>
+      )}
+    </section>
   );
 }

@@ -48,6 +48,8 @@ model User {
   assignments     ShiftAssignment[]
   completedTasks  TaskOccurrence[]  @relation("TaskCompletedBy")
   shiftNotes      ShiftNote[]
+  chatMessages    ChatMessage[]
+  communicationReads CommunicationRead[]
   auditEvents     AuditLog[]
 }
 
@@ -199,6 +201,30 @@ model ShiftNote {
   createdAt DateTime @default(now())
 
   @@index([shiftId, createdAt])
+}
+
+model ChatMessage {
+  id            String   @id @default(cuid())
+  authorId      String
+  author        User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  text          String?
+  photoData     Bytes?
+  photoMimeType String?
+  createdAt     DateTime @default(now())
+
+  @@index([authorId, createdAt])
+  @@index([createdAt])
+}
+
+model CommunicationRead {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handoversReadAt  DateTime @default(now())
+  chatReadAt       DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId])
 }
 
 model AuditLog {

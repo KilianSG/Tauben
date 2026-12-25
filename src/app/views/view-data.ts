@@ -12,12 +12,7 @@ export function getShiftHandovers(
   state: AppState,
   shift: ShiftRecord,
 ): HandoverRecord[] {
-  const ordered = [...state.shifts].sort((a, b) =>
-    `${a.date}-${a.startsAt}`.localeCompare(`${b.date}-${b.startsAt}`),
-  );
-  const index = ordered.findIndex((entry) => entry.id === shift.id);
-  const previousShiftId = index > 0 ? ordered[index - 1].id : undefined;
-  return state.handovers.filter(
-    (note) => note.shiftId === shift.id || note.shiftId === previousShiftId,
-  );
+  return state.handovers
+    .filter((note) => note.shiftId === shift.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }

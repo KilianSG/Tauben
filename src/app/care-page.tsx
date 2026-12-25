@@ -2,19 +2,28 @@
 
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Bird, CheckCircle2, ClipboardCheck, Plus, Trash2 } from "lucide-react";
+import {
+  Bird,
+  CheckCircle2,
+  ClipboardCheck,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { AppState, CareCaseRecord } from "@/lib/initial-data";
 import { formatShortDate, todayKey } from "@/lib/format";
 import { compressPhoto } from "@/lib/image-upload";
 
 type CareRuleInput = {
   localId: string;
+  id?: string;
   shiftTypeId: string;
   title: string;
   description: string;
 };
 type CareCaseInput = {
   pigeonId: string;
+  pigeonSnapshot?: { name: string; ringNumber?: string };
   startsOn: string;
   plannedEndOn?: string;
   reason: string;
@@ -33,6 +42,7 @@ type CareCaseUpdate = {
   reason: string;
   careNotes?: string;
   plannedEndOn?: string;
+  rules: CareRuleInput[];
 };
 
 export default function CarePage({
@@ -42,6 +52,7 @@ export default function CarePage({
   onUpdate,
   onEnd,
   onPhotoError,
+  onCreatePigeon,
 }: {
   state: AppState;
   isAdmin: boolean;
@@ -49,6 +60,10 @@ export default function CarePage({
   onUpdate: (input: CareCaseUpdate) => void;
   onEnd: (id: string) => void;
   onPhotoError: (message: string) => void;
+  onCreatePigeon: (input: {
+    name: string;
+    ringNumber?: string;
+  }) => Promise<{ id: string }>;
 }) {
   const active = state.careCases.filter((care) => care.status === "ACTIVE");
   const ended = state.careCases.filter((care) => care.status === "ENDED");
@@ -61,6 +76,9 @@ export default function CarePage({
   const [reason, setReason] = useState("");
   const [careNotes, setCareNotes] = useState("");
   const [carePhoto, setCarePhoto] = useState<string | undefined>();
+  const [newPigeonOpen, setNewPigeonOpen] = useState(false);
+  const [newPigeonName, setNewPigeonName] = useState("");
+  const [newRingNumber, setNewRingNumber] = useState("");
   const [rules, setRules] = useState<CareRuleInput[]>([
     {
       localId: "rule-1",
@@ -78,16 +96,29 @@ export default function CarePage({
     );
   }
 
-  function submitCareCase(event: FormEvent<HTMLFormElement>) {
+  async function submitCareCase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    let selectedPigeonId = pigeonId;
+    let pigeonSnapshot: { name: string; ringNumber?: string } | undefined;
+    if (newPigeonOpen) {
+      const name = newPigeonName.trim();
+      if (!name) return;
+      pigeonSnapshot = {
+        name,
+        ringNumber: newRingNumber.trim() || undefined,
+      };
+      const created = await onCreatePigeon(pigeonSnapshot);
+      selectedPigeonId = created.id;
+    }
     if (
-      !pigeonId ||
+      !selectedPigeonId ||
       !rules.length ||
       rules.some((rule) => !rule.shiftTypeId || rule.title.trim().length < 2)
     )
       return;
     onCreate({
-      pigeonId,
+      pigeonId: selectedPigeonId,
+      pigeonSnapshot,
       startsOn,
       plannedEndOn: plannedEndOn || undefined,
       reason: reason.trim(),
@@ -105,6 +136,9 @@ export default function CarePage({
     setReason("");
     setCareNotes("");
     setCarePhoto(undefined);
+    setNewPigeonOpen(false);
+    setNewPigeonName("");
+    setNewRingNumber("");
     setRules([
       {
         localId: crypto.randomUUID(),
@@ -136,22 +170,67 @@ export default function CarePage({
         <form className="config-form care-form" onSubmit={submitCareCase}>
           <label>
             Taube
-            <select
-              required
-              value={pigeonId}
-              onChange={(event) => setPigeonId(event.target.value)}
-            >
-              {activePigeons.map((pigeon) => (
-                <option key={pigeon.id} value={pigeon.id}>
-                  {pigeon.name}
-                  {pigeon.ringNumber ? ` · Ring ${pigeon.ringNumber}` : ""}
-                </option>
-              ))}
-            </select>
+            {newPigeonOpen ? (
+              <div className="inline-pigeon-select">
+                <input
+                  autoFocus
+                  aria-label="Name der neuen Taube"
+                  required
+                  minLength={1}
+                  maxLength={100}
+                  value={newPigeonName}
+                  onChange={(event) => setNewPigeonName(event.target.value)}
+                  placeholder="Name"
+                />
+                <span className="inline-pigeon-ring">
+                  <b>#</b>
+                  <input
+                    aria-label="Ringnummer"
+                    maxLength={40}
+                    value={newRingNumber}
+                    onChange={(event) => setNewRingNumber(event.target.value)}
+                    placeholder=""
+                  />
+                </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Neue Taube abbrechen"
+                  onClick={() => {
+                    setNewPigeonOpen(false);
+                    setNewPigeonName("");
+                    setNewRingNumber("");
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            ) : (
+              <select
+                required
+                value={pigeonId}
+                onChange={(event) => {
+                  if (event.target.value === "__new__") {
+                    setNewPigeonOpen(true);
+                    return;
+                  }
+                  setPigeonId(event.target.value);
+                }}
+              >
+                <option value="__new__">＋ Neue Taube</option>
+                {activePigeons.map((pigeon) => (
+                  <option key={pigeon.id} value={pigeon.id}>
+                    {pigeon.name}
+                    {pigeon.ringNumber ? ` · Ring ${pigeon.ringNumber}` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
           </label>
           <label>
             Beginn
             <input
+              lang="de-DE"
               type="date"
               required
               min={todayKey()}
@@ -162,6 +241,7 @@ export default function CarePage({
           <label>
             Geplantes Ende (optional)
             <input
+              lang="de-DE"
               type="date"
               min={startsOn}
               value={plannedEndOn}
@@ -325,7 +405,10 @@ export default function CarePage({
             </button>
             <button
               className="button button-primary"
-              disabled={!activePigeons.length || !activeShiftTypes.length}
+              disabled={
+                (!newPigeonOpen && !activePigeons.length) ||
+                !activeShiftTypes.length
+              }
             >
               Pflegefall speichern
             </button>
@@ -395,7 +478,11 @@ export default function CarePage({
                 </ul>
                 {isAdmin && (
                   <>
-                    <CareCaseEditControl care={care} onUpdate={onUpdate} />
+                    <CareCaseEditControl
+                      care={care}
+                      onUpdate={onUpdate}
+                      shiftTypes={state.shiftTypes}
+                    />
                     <button
                       className="button button-full button-outline"
                       onClick={() => onEnd(care.id)}
@@ -434,13 +521,24 @@ export default function CarePage({
 function CareCaseEditControl({
   care,
   onUpdate,
+  shiftTypes,
 }: {
   care: CareCaseRecord;
   onUpdate: (input: CareCaseUpdate) => void;
+  shiftTypes: AppState["shiftTypes"];
 }) {
   const [reason, setReason] = useState(care.reason);
   const [notes, setNotes] = useState(care.careNotes);
   const [plannedEndOn, setPlannedEndOn] = useState(care.endsAt ?? "");
+  const [rules, setRules] = useState<CareRuleInput[]>(
+    care.rules.map((rule) => ({
+      localId: rule.id,
+      id: rule.id,
+      shiftTypeId: rule.shiftTypeId,
+      title: rule.title,
+      description: rule.description ?? "",
+    })),
+  );
   return (
     <details className="care-edit-control">
       <summary>Pflegefall bearbeiten</summary>
@@ -452,6 +550,7 @@ function CareCaseEditControl({
             reason: reason.trim(),
             careNotes: notes.trim() || undefined,
             plannedEndOn: plannedEndOn || undefined,
+            rules,
           });
         }}
       >
@@ -477,12 +576,114 @@ function CareCaseEditControl({
         <label>
           Geplantes Ende
           <input
+            lang="de-DE"
             type="date"
             min={care.startedAt}
             value={plannedEndOn}
             onChange={(event) => setPlannedEndOn(event.target.value)}
           />
         </label>
+        <section className="care-rule-fields">
+          <div className="care-rule-heading">
+            <strong>Wiederkehrende Aufgaben</strong>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() =>
+                setRules((current) => [
+                  ...current,
+                  {
+                    localId: crypto.randomUUID(),
+                    shiftTypeId:
+                      shiftTypes.find((type) => type.active)?.id ?? "",
+                    title: "",
+                    description: "",
+                  },
+                ])
+              }
+            >
+              <Plus size={14} /> Aufgabe
+            </button>
+          </div>
+          {rules.map((rule) => (
+            <div className="care-rule-row" key={rule.localId}>
+              <label>
+                Schicht
+                <select
+                  required
+                  value={rule.shiftTypeId}
+                  onChange={(event) =>
+                    setRules((current) =>
+                      current.map((item) =>
+                        item.localId === rule.localId
+                          ? { ...item, shiftTypeId: event.target.value }
+                          : item,
+                      ),
+                    )
+                  }
+                >
+                  {shiftTypes
+                    .filter(
+                      (type) => type.active || type.id === rule.shiftTypeId,
+                    )
+                    .map((type) => (
+                      <option key={type.id} value={type.id}>
+                        {type.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Aufgabe
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={rule.title}
+                  onChange={(event) =>
+                    setRules((current) =>
+                      current.map((item) =>
+                        item.localId === rule.localId
+                          ? { ...item, title: event.target.value }
+                          : item,
+                      ),
+                    )
+                  }
+                />
+              </label>
+              <label>
+                Hinweis
+                <input
+                  maxLength={1000}
+                  value={rule.description}
+                  onChange={(event) =>
+                    setRules((current) =>
+                      current.map((item) =>
+                        item.localId === rule.localId
+                          ? { ...item, description: event.target.value }
+                          : item,
+                      ),
+                    )
+                  }
+                />
+              </label>
+              {rules.length > 1 && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Pflegeaufgabe entfernen"
+                  onClick={() =>
+                    setRules((current) =>
+                      current.filter((item) => item.localId !== rule.localId),
+                    )
+                  }
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
         <button className="button button-secondary">
           Änderungen speichern
         </button>

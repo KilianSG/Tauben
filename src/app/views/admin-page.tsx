@@ -16,6 +16,7 @@ import type {
 } from "@/lib/initial-data";
 import type { TaskRecord } from "@/domain/operations";
 import { Empty, Heading } from "./shared";
+import { formatDateTime } from "@/lib/format";
 import {
   EmployeeEditControl,
   ShiftTypeEditControl,
@@ -600,7 +601,7 @@ export default function AdminPage(props: {
                     <strong>{auditActionLabel(event.action)}</strong>
                     <small>
                       {event.actorName ?? "System"} ·{" "}
-                      {new Date(event.createdAt).toLocaleString("de-DE")}
+                      {formatDateTime(event.createdAt)}
                     </small>
                   </div>
                 </article>
@@ -626,6 +627,7 @@ function auditActionLabel(action: string): string {
     SHIFT_SELF_ASSIGNED: "Für Schicht eingetragen",
     SHIFT_SELF_REMOVED: "Aus Schicht ausgetragen",
     HANDOVER_CREATED: "Übergabe erstellt",
+    CHAT_MESSAGE_CREATED: "Team-Nachricht gesendet",
     USER_CREATED: "Mitarbeiter angelegt",
     USER_DETAILS_UPDATED: "Mitarbeiterdaten geändert",
     USER_DEACTIVATED: "Mitarbeiter deaktiviert",

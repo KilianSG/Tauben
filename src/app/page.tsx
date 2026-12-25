@@ -5,7 +5,9 @@ import { initials } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  if (!process.env.DATABASE_URL) return <AppShell />;
+  if (process.env.PREVIEW_MODE === "1" || !process.env.DATABASE_URL) {
+    return <AppShell />;
+  }
 
   const [
     { getServerSession },
@@ -30,7 +32,7 @@ export default async function Home() {
   if (!user?.active) redirect("/login?disabled=1");
 
   await ensureShiftHorizon(user.id);
-  const initialData = await getWorkspaceData(user.role === "ADMIN");
+  const initialData = await getWorkspaceData(user.role === "ADMIN", user.id);
   return (
     <AppShell
       initialData={initialData}

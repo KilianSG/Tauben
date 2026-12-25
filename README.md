@@ -38,6 +38,13 @@ npm install
 npm run dev
 ```
 
+Für eine lokale Vorschau mit Demo-Daten trotz gesetzter `DATABASE_URL`:
+
+```powershell
+$env:PREVIEW_MODE="1"
+npm run dev
+```
+
 Ohne `DATABASE_URL` zeigt die Startseite den lokalen Vorschau-Modus mit Speicherung in diesem Browserprofil. Ist `DATABASE_URL` gesetzt, verlangt die Startseite eine Anmeldung und lädt Schichten, Aufgaben, Mitarbeitende, Pflegefälle, Tauben, Schichtarten, Vorlagen, Übergaben und (für Admins) die Änderungshistorie aus PostgreSQL. Schichteintragungen, Admin-Besetzungen, Aufgabennotizen/-abschlüsse, Sonderaufgaben, Übergaben und Pflegefotos werden serverseitig autorisiert gespeichert. Pflege- und Übergabefotos werden im Browser komprimiert, auf maximal 600 KB begrenzt und in PostgreSQL gespeichert.
 
 Für lokale PostgreSQL-Entwicklung Schema und Prisma Client vorbereiten: `npm run db:generate`, danach `npm run db:push`; den ersten Admin anschließend über `npm run db:bootstrap-admin` anlegen. Das Bootstrap-Skript braucht `DATABASE_URL`, `BOOTSTRAP_ADMIN_NAME` und ein Passwort mit mindestens 4 Zeichen. `BOOTSTRAP_ADMIN_EMAIL` ist optional.

@@ -10,10 +10,12 @@ import {
   HeartPulse,
   Home,
   Menu,
+  MessageCircle,
   Settings2,
 } from "lucide-react";
 import {
   startTransition,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -22,7 +24,9 @@ import {
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
+  addChatMessage,
   addShiftHandover,
+  markCommunicationRead,
   changeOwnPassword,
   completeTask as persistTaskCompletion,
   reopenTask as persistTaskReopen,
@@ -79,10 +83,12 @@ import DatabaseCarePage from "@/app/care-page";
 import AdminAssignmentPanel from "@/app/admin-assignment-panel";
 import OperationalContent from "@/app/views/operational-content";
 import AdminPage from "@/app/views/admin-page";
+import CommunicationPage from "@/app/views/communication-page";
 
-type Page = "home" | "schedule" | "tasks" | "care" | "admin";
+type Page = "home" | "schedule" | "tasks" | "care" | "communication" | "admin";
 type CareCaseInput = {
   pigeonId: string;
+  pigeonSnapshot?: { name: string; ringNumber?: string };
   startsOn: string;
   plannedEndOn?: string;
   reason: string;
@@ -103,6 +109,7 @@ const navigation: { id: Page; label: string; icon: typeof Home }[] = [
   { id: "schedule", label: "Schichtplan", icon: CalendarDays },
   { id: "tasks", label: "Aufgaben", icon: ClipboardCheck },
   { id: "care", label: "Pflegestation", icon: HeartPulse },
+  { id: "communication", label: "Kommunikation", icon: MessageCircle },
 ];
 
 export default function AppShell({
@@ -121,6 +128,7 @@ export default function AppShell({
   const [storageReady, setStorageReady] = useState(false);
   const [page, setPage] = useState<Page>("home");
   const [plannerOffset, setPlannerOffset] = useState(0);
+  const [targetShiftId, setTargetShiftId] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [handoverOpen, setHandoverOpen] = useState(false);
   const [handoverText, setHandoverText] = useState("");
@@ -150,6 +158,7 @@ export default function AppShell({
             shiftTypes: parsed.shiftTypes ?? defaults.shiftTypes,
             taskTemplates: parsed.taskTemplates ?? defaults.taskTemplates,
             pigeons: parsed.pigeons ?? defaults.pigeons,
+            chatMessages: parsed.chatMessages ?? defaults.chatMessages,
           });
         }
         setStorageReady(true);
@@ -186,6 +195,15 @@ export default function AppShell({
     state.team[0];
   const currentTime = `${String(new Date().getHours()).padStart(2, "0")}:${String(new Date().getMinutes()).padStart(2, "0")}`;
   const nextShift = getCurrentOrNextShift(visibleShifts, today, currentTime);
+  const myNextShift = visibleShifts
+    .filter(
+      (shift) =>
+        shift.date >= today &&
+        shift.assignments.some((assignment) => assignment.userId === user?.id),
+    )
+    .sort((a, b) =>
+      `${a.date}-${a.startsAt}`.localeCompare(`${b.date}-${b.startsAt}`),
+    )[0];
   const todayShifts = visibleShifts.filter((shift) => shift.date === today);
   const openTasks = nextShift
     ? getUniqueOpenTasks(state.tasks, visibleShifts, nextShift.id)
@@ -495,6 +513,7 @@ export default function AppShell({
     const note: HandoverRecord = {
       id: crypto.randomUUID(),
       shiftId,
+      authorId: user.id,
       text,
       author: user.name,
       createdAt: new Date().toISOString(),
@@ -509,6 +528,74 @@ export default function AppShell({
     setHandoverOpen(false);
     setToast("Übergabe gespeichert");
   };
+  const sendHandover = (
+    shiftId: string,
+    text: string,
+    photoDataUrl?: string,
+  ) => {
+    if (!user || !text.trim() || text.trim().length < 2) return;
+    if (serverMode) {
+      void runServerMutation(
+        () => addShiftHandover(shiftId, text, photoDataUrl),
+        "Übergabe gesendet",
+      );
+      return;
+    }
+    setData((current) => ({
+      ...current,
+      handovers: [
+        ...current.handovers,
+        {
+          id: crypto.randomUUID(),
+          shiftId,
+          authorId: user.id,
+          author: user.name,
+          text,
+          photoDataUrl,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }));
+  };
+  const sendChatMessage = (text: string, photoDataUrl?: string) => {
+    if (!user || (!text.trim() && !photoDataUrl)) return;
+    if (serverMode) {
+      void runServerMutation(
+        () => addChatMessage(text || undefined, photoDataUrl),
+        "Nachricht gesendet",
+      );
+      return;
+    }
+    setData((current) => ({
+      ...current,
+      chatMessages: [
+        ...current.chatMessages,
+        {
+          id: crypto.randomUUID(),
+          authorId: user.id,
+          author: user.name,
+          text: text || undefined,
+          photoDataUrl,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }));
+  };
+  const markCommunicationAsRead = useCallback(
+    (kind: "handovers" | "chat") => {
+      setData((current) => ({
+        ...current,
+        unreadCommunication: {
+          ...current.unreadCommunication,
+          [kind]: 0,
+        },
+      }));
+      if (serverMode) {
+        void markCommunicationRead(kind);
+      }
+    },
+    [serverMode],
+  );
   const addStaff = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = staffName.trim();
@@ -763,7 +850,15 @@ export default function AppShell({
       }, "Pflegefall angelegt und Pflegeaufgaben erzeugt");
       return;
     }
-    const pigeon = state.pigeons.find((entry) => entry.id === input.pigeonId);
+    const pigeon =
+      state.pigeons.find((entry) => entry.id === input.pigeonId) ??
+      (input.pigeonSnapshot
+        ? {
+            id: input.pigeonId,
+            active: true,
+            ...input.pigeonSnapshot,
+          }
+        : undefined);
     if (!pigeon) return;
     const careCaseId = crypto.randomUUID();
     const careCase: CareCaseRecord = {
@@ -780,6 +875,12 @@ export default function AppShell({
           `${rule.title} · ${state.shiftTypes.find((type) => type.id === rule.shiftTypeId)?.name ?? "Schicht"}`,
       ),
       photoDataUrl: input.photoDataUrl,
+      rules: input.rules.map((rule) => ({
+        id: crypto.randomUUID(),
+        shiftTypeId: rule.shiftTypeId,
+        title: rule.title,
+        description: rule.description,
+      })),
     };
     const tasks = state.shifts
       .filter(
@@ -844,6 +945,12 @@ export default function AppShell({
     reason: string;
     careNotes?: string;
     plannedEndOn?: string;
+    rules: {
+      id?: string;
+      shiftTypeId: string;
+      title: string;
+      description?: string;
+    }[];
   }) => {
     if (serverMode) {
       void runServerMutation(
@@ -861,6 +968,16 @@ export default function AppShell({
               reason: input.reason,
               careNotes: input.careNotes ?? "",
               endsAt: input.plannedEndOn,
+              rules: input.rules.map((rule) => ({
+                id: rule.id ?? crypto.randomUUID(),
+                shiftTypeId: rule.shiftTypeId,
+                title: rule.title,
+                description: rule.description,
+              })),
+              careTasks: input.rules.map(
+                (rule) =>
+                  `${rule.title} · ${current.shiftTypes.find((type) => type.id === rule.shiftTypeId)?.name.toLowerCase() ?? "schicht"}`,
+              ),
             }
           : careCase,
       ),
@@ -881,10 +998,21 @@ export default function AppShell({
     }));
     setToast("Pflegefall aktualisiert");
   };
-  const addPigeon = (input: { name: string; ringNumber?: string }) => {
+  const addPigeon = async (input: { name: string; ringNumber?: string }) => {
     if (serverMode) {
-      void runServerMutation(() => persistPigeon(input), "Taube hinzugefügt");
-      return;
+      try {
+        const created = (await persistPigeon(input)) as { id: string };
+        setToast("Taube hinzugefügt");
+        router.refresh();
+        return created;
+      } catch (error) {
+        setToast(
+          error instanceof Error
+            ? error.message
+            : "Taube konnte nicht hinzugefügt werden.",
+        );
+        throw error;
+      }
     }
     const pigeon: PigeonRecord = {
       ...input,
@@ -896,6 +1024,7 @@ export default function AppShell({
       pigeons: [...current.pigeons, pigeon],
     }));
     setToast("Taube hinzugefügt");
+    return { id: pigeon.id };
   };
   const togglePigeon = (id: string) => {
     const pigeon = state.pigeons.find((entry) => entry.id === id);
@@ -959,10 +1088,12 @@ export default function AppShell({
       dayGroups={dayGroups}
       today={today}
       plannerOffset={plannerOffset}
+      targetShiftId={targetShiftId}
       currentUserId={user?.id ?? USER_ID}
       currentUserName={user?.name ?? "Mitarbeiter"}
       isAdmin={isAdmin}
       nextShift={nextShift}
+      myNextShift={myNextShift}
       openTasks={openTasks}
       todayShifts={todayShifts}
       underfilled={underfilledCount}
@@ -980,6 +1111,18 @@ export default function AppShell({
         ) : undefined
       }
       onOffset={(days) => setPlannerOffset((value) => value + days)}
+      onOpenShift={(shiftId) => {
+        const shift = visibleShifts.find((entry) => entry.id === shiftId);
+        if (!shift) return;
+        const dayDifference = Math.round(
+          (new Date(`${shift.date}T12:00:00`).getTime() -
+            new Date(`${today}T12:00:00`).getTime()) /
+            86_400_000,
+        );
+        setPlannerOffset(Math.floor(dayDifference / 15) * 15);
+        setTargetShiftId(shiftId);
+        setPage("schedule");
+      }}
       onAssign={toggleAssignment}
       onComplete={completeTask}
       onReopen={reopenTask}
@@ -996,6 +1139,7 @@ export default function AppShell({
       setHandoverPhoto={setHandoverPhoto}
       onPhotoError={setToast}
       onHandover={saveHandover}
+      onSendHandover={sendHandover}
     />
   );
 
@@ -1008,6 +1152,16 @@ export default function AppShell({
         onUpdate={updateCareCaseDetails}
         onEnd={finishCareCase}
         onPhotoError={setToast}
+        onCreatePigeon={addPigeon}
+      />
+    ) : page === "communication" ? (
+      <CommunicationPage
+        state={operationalState}
+        currentUserId={user?.id ?? USER_ID}
+        onSendHandover={sendHandover}
+        onSendChat={sendChatMessage}
+        onPhotoError={setToast}
+        onRead={markCommunicationAsRead}
       />
     ) : page === "admin" && isAdmin ? (
       <AdminPage
@@ -1028,7 +1182,7 @@ export default function AppShell({
         onAddTemplate={addTaskTemplate}
         onUpdateTemplate={updateTaskTemplate}
         onToggleTemplate={toggleTaskTemplate}
-        onAddPigeon={addPigeon}
+        onAddPigeon={(input) => void addPigeon(input)}
         onTogglePigeon={togglePigeon}
       />
     ) : page === "home" || page === "schedule" || page === "tasks" ? (
@@ -1065,6 +1219,15 @@ export default function AppShell({
               {id === "tasks" && openTasks.length > 0 && (
                 <i className="nav-count">{openTasks.length}</i>
               )}
+              {id === "communication" &&
+                state.unreadCommunication.handovers +
+                  state.unreadCommunication.chat >
+                  0 && (
+                  <i className="nav-count">
+                    {state.unreadCommunication.handovers +
+                      state.unreadCommunication.chat}
+                  </i>
+                )}
             </button>
           ))}
         </nav>
